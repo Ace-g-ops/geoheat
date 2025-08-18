@@ -1,0 +1,187 @@
+ from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from typing import List, Dict, Any
+import requests
+import math
+import os
+
+# ------------------------------
+# Google API key (set as env variable)
+# ------------------------------
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")  # Make sure to set your key in environment
+
+app = FastAPI(title="Restaurant Density API", version="1.0.0")
+
+# ------------------------------
+# Pydantic models
+# ------------------------------
+class LocationRequest(BaseModel):
+    lat: float
+    lng: float
+    radius: int = 1000
+
+class RestaurantResponse(BaseModel):
+    name: str
+    lat: float
+    lng: float
+    cuisine: str
+
+class ClusterResponse(BaseModel):
+    cluster_id: int
+    restaurant_count: int
+    center: Dict[str, float]
+    cluster_strength: float
+    restaurants: List[RestaurantResponse]
+
+class DensityAnalysisResponse(BaseModel):
+    total_restaurants: int
+    density_per_km2: float
+    density_level: str
+    clusters: List[ClusterResponse]
+    cluster_count: int
+    clustered_restaurants: int
+    scattered_restaurants: int
+    insights: List[str]
+
+# ------------------------------
+# Google Places API
+# ------------------------------
+def get_restaurants_google(lat: float, lng: float, radius: int = 1000) -> List[Dict]:
+    """Fetch restaurants using Google Places API"""
+    url = "https://maps.googleapis.com/maps/api/place/nearbysearch/json"
+    params = {
+        "location": f"{lat},{lng}",
+        "radius": radius,
+        "type": "restaurant",
+        "key": GOOGLE_API_KEY
+    }
+
+    try:
+        restaurants = []
+        while True:
+            response = requests.get(url, params=params)
+            data = response.json()
+            if data.get("status") != "OK" and data.get("status") != "ZERO_RESULTS":
+                raise HTTPException(status_code=500, detail=f"Google API error: {data.get('status')}")
+            
+            for place in data.get("results", []):
+                restaurants.append({
+                    "name": place.get("name"),
+                    "lat": place["geometry"]["location"]["lat"],
+                    "lng": place["geometry"]["location"]["lng"],
+                    "cuisine": place.get("types", ["unknown"])[0]
+                })
+            
+            # Check for next page token
+            next_page = data.get("next_page_token")
+            if next_page:
+                params["pagetoken"] = next_page
+            else:
+                break
+        return restaurants
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch restaurants: {str(e)}")
+
+# ------------------------------
+# Utilities
+# ------------------------------
+def calculate_distance(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    lat1, lng1, lat2, lng2 = map(math.radians, [lat1, lng1, lat2, lng2])
+    dlat = lat2 - lat1
+    dlng = lng2 - lng1
+    a = math.sin(dlat/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin(dlng/2)**2
+    c = 2 * math.asin(math.sqrt(a))
+    r = 6371000
+    return c * r
+
+def find_restaurant_clusters(restaurants: List[Dict], max_distance: float = 200) -> List[Dict]:
+    if len(restaurants) < 2:
+        return []
+    clusters = []
+    used = set()
+    for i, r in enumerate(restaurants):
+        if i in used:
+            continue
+        cluster = [r]
+        used.add(i)
+        for j, other in enumerate(restaurants):
+            if j in used or i == j:
+                continue
+            if calculate_distance(r['lat'], r['lng'], other['lat'], other['lng']) <= max_distance:
+                cluster.append(other)
+                used.add(j)
+        if len(cluster) >= 3:
+            center_lat = sum(x['lat'] for x in cluster)/len(cluster)
+            center_lng = sum(x['lng'] for x in cluster)/len(cluster)
+            clusters.append({
+                'cluster_id': len(clusters),
+                'restaurant_count': len(cluster),
+                'restaurants': cluster,
+                'center': {'lat': center_lat, 'lng': center_lng},
+                'cluster_strength': len(cluster)/len(restaurants)
+            })
+    return clusters
+
+def analyze_restaurant_density_with_clusters(restaurants: List[Dict], search_radius: int = 1000) -> Dict[str, Any]:
+    area_km2 = math.pi*(search_radius/1000)**2
+    density = len(restaurants)/area_km2 if area_km2 > 0 else 0
+    clusters = find_restaurant_clusters(restaurants)
+    clustered = sum(c['restaurant_count'] for c in clusters)
+    scattered = len(restaurants) - clustered
+    if density >= 50: level = "Very High"
+    elif density >= 25: level = "High"
+    elif density >= 10: level = "Medium"
+    else: level = "Low"
+    insights = [f"This area has {level.lower()} restaurant density"]
+    if not clusters:
+        insights.append("Restaurants are scattered - no clear dining districts")
+    elif len(clusters) == 1:
+        insights.append(f"Main hotspot has {clusters[0]['restaurant_count']} restaurants")
+    else:
+        largest = max(clusters, key=lambda x: x['restaurant_count'])
+        insights.append(f"Found {len(clusters)} dining districts, largest has {largest['restaurant_count']} restaurants")
+    return {
+        'total_restaurants': len(restaurants),
+        'density_per_km2': round(density, 2),
+        'density_level': level,
+        'clusters': clusters,
+        'cluster_count': len(clusters),
+        'clustered_restaurants': clustered,
+        'scattered_restaurants': scattered,
+        'insights': insights
+    }
+
+# ------------------------------
+# FastAPI Endpoints
+# ------------------------------
+@app.get("/")
+def root():
+    return {
+        "message": "Restaurant Density API",
+        "docs": "/docs",
+        "endpoints": [
+            "POST /analyze-density - Analyze restaurant density",
+            "GET /restaurants/{lat}/{lng} - Get raw restaurants"
+        ]
+    }
+
+@app.post("/analyze-density", response_model=DensityAnalysisResponse)
+def analyze_density(request: LocationRequest):
+    restaurants = get_restaurants_google(request.lat, request.lng, request.radius)
+    if not restaurants:
+        raise HTTPException(status_code=404, detail="No restaurants found")
+    analysis = analyze_restaurant_density_with_clusters(restaurants, request.radius)
+    return DensityAnalysisResponse(**analysis)
+
+@app.get("/restaurants/{lat}/{lng}")
+def get_raw_restaurants(lat: float, lng: float, radius: int = 1000):
+    restaurants = get_restaurants_google(lat, lng, radius)
+    return {
+        "location": {"lat": lat, "lng": lng, "radius": radius},
+        "count": len(restaurants),
+        "restaurants": restaurants[:10]  # first 10 for readability
+    }
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
