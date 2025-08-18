@@ -185,3 +185,25 @@ def get_raw_restaurants(lat: float, lng: float, radius: int = 1000):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+
+
+
+
+
+
+
+
+
+
+    import logging
+
+# Configure logging format and level
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+
+# For development, you might want DEBUG level
+# logging.getLogger().setLevel(logging.DEBUG)
