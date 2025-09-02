@@ -3,12 +3,10 @@
 from pydantic import BaseModel
 from typing import List, Optional
 
-
-
-
 class Restaurants(BaseModel):
     name: str
     lat: float
+    lng: float
     cuisine: str
     rating: Optional[float] = None
     cluster: Optional[int] = None
@@ -16,7 +14,7 @@ class Restaurants(BaseModel):
 
 class LocationRequest(BaseModel):
     lat: float
-    Ing: float
+    lng: float
     radius: int = 1000
 
 class Bank(BaseModel):

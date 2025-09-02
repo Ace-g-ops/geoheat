@@ -28,16 +28,18 @@ from routers import store
 from routers import density
 from routers import pharmacy
 from routers import petrolstation
+from routers import ai_density
 
 app = FastAPI()
 
 app.include_router(restaurants.router)
 app.include_router(pharmacy.router)
 app.include_router(bank.router)
-app.include_router(hospital.router)
+app.include_router(hospital.router) 
 app.include_router(store.router, prefix="/api/v1/stores", tags=["stores"])
 app.include_router(density.router)
 app.include_router(petrolstation.router)
+app.include_router(ai_density.router, prefix="/api/v1", tags=["AI"])
 @app.get("/")
 def read_root():    
     return {"message": "Api is working"}
