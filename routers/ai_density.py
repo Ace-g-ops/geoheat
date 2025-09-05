@@ -1,25 +1,50 @@
 # routers/ai_density.py
 from fastapi import APIRouter, HTTPException, Query
 from typing import List
-from services.ai_density import fetch_points, run_dbscan
+from services.ai_density import run_dbscan, fetch_points_from_osm
 
 router = APIRouter()
 
-@router.get("/ai/density")
-async def ai_density(
-    collections: List[str] = Query(["restaurants", "banks", "hospittals", "Pharmacy", "PetrolStation"], description="Mongo collections to use"),
-    radius_km: float = Query(0.5, gt=0, description="Neighborhood radius in km"),
-    min_samples: int = Query(5, ge=1, description="Min points to form a dense region"),
-    top_k: int = Query(3, ge=1, description="Mark top-k clusters as high-density")
+@router.get("/ai/osm_density")
+async def osm_density(
+    collections: List[str] = Query(["hospital", "bank"]),
+    south: float = 6.4,
+    west: float = 3.2,
+    north: float = 6.7,
+    east: float = 3.6,
+    radius_km: float = 0.5,
+    min_samples: int = 5
 ):
-    points = await fetch_points(collections)
-    result = run_dbscan(points, radius_km=radius_km, min_samples=min_samples)
+    bbox = [south, west, north, east]
+    points = await fetch_points_from_osm(collections, bbox)
+    return run_dbscan(points, radius_km=radius_km, min_samples=min_samples)
 
-    if result["summary"]["n_points"] == 0:
-        raise HTTPException(status_code=404, detail="No geo points found in selected collections.")
 
-    # flag top-k clusters
-    for i, c in enumerate(result["clusters"]):
-        c["high_density"] = (i < top_k)
+@router.get("/osm-density-geojson")
+async def osm_density_geojson(
+    collections: List[str] = Query(["restaurant", "hospital", "pharmacies", "bank", "fuel"]),
+    bbox: str = Query(..., description="Bounding box: south,west,north,east")
+):
+    try:
+        bbox_vals = [float(x.strip()) for x in bbox.split(",")]
+    except Exception:
+        raise ValueError("bbox must be a comma-separated list of 4 numbers")
+    
+    if len(bbox_vals) != 4:
+        raise ValueError("bbox must be exactly 4 numbers: south,west,north,east")
 
-    return result
+    points = await fetch_points_from_osm(collections, bbox_vals)
+    result = run_dbscan(points, radius_km=0.5, min_samples=5)
+
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [p["lon"], p["lat"]]},
+                "properties": {"name": p.get("name"), "collection": p["collection"]},
+            }
+            for p in points
+        ],
+        "clusters": result,
+    }

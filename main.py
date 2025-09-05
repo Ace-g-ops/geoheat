@@ -39,7 +39,7 @@ app.include_router(hospital.router)
 app.include_router(store.router, prefix="/api/v1/stores", tags=["stores"])
 app.include_router(density.router)
 app.include_router(petrolstation.router)
-app.include_router(ai_density.router, prefix="/api/v1", tags=["AI"])
+app.include_router(ai_density.router)
 @app.get("/")
 def read_root():    
     return {"message": "Api is working"}
