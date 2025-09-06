@@ -11,6 +11,16 @@ class Restaurants(BaseModel):
     rating: Optional[float] = None
     cluster: Optional[int] = None
 
+class Cafe(BaseModel):
+    name: str
+    lat: float
+    lng: float
+    rating: Optional[float] = None
+    cluster: Optional[int] = None
+    state:str
+    address:str
+
+
 
 class LocationRequest(BaseModel):
     lat: float

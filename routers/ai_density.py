@@ -7,7 +7,7 @@ router = APIRouter()
 
 @router.get("/ai/osm_density")
 async def osm_density(
-    collections: List[str] = Query(["hospital", "bank"]),
+    collections: List[str] = Query(["hospital", "bank", "pharmacy", "restaurant", "petrol station","cafe"]),
     south: float = 6.4,
     west: float = 3.2,
     north: float = 6.7,
@@ -19,7 +19,7 @@ async def osm_density(
     points = await fetch_points_from_osm(collections, bbox)
     return run_dbscan(points, radius_km=radius_km, min_samples=min_samples)
 
-
+    
 @router.get("/osm-density-geojson")
 async def osm_density_geojson(
     collections: List[str] = Query(["restaurant", "hospital", "pharmacies", "bank", "fuel"]),
